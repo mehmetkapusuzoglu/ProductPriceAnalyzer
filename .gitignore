@@ -1,0 +1,32 @@
+node_modules/
+dist/
+build/
+.turbo/
+*.log
+.env
+.env.local
+.DS_Store
+coverage/
+*.tsbuildinfo
+
+# React Native
+apps/mobile/android/app/build/
+apps/mobile/android/app/.cxx/
+apps/mobile/android/build/
+apps/mobile/android/.gradle/
+apps/mobile/ios/Pods/
+apps/mobile/ios/build/
+apps/mobile/*.jsbundle
+apps/mobile/.metro-health-check*
+
+# Native secrets (keep placeholders, ignore real keys)
+**/google-services.json
+**/GoogleService-Info.plist
+!**/*.example.json
+!**/*.example.plist
+
+# Nest / IDE
+apps/api/dist/
+.idea/
+.vscode/
+*.swp

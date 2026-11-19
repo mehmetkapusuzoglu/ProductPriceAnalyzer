@@ -1,0 +1,19 @@
+{
+  "name": "product-price-analyzer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Turkish e-commerce product price tracker — bare RN + NestJS monorepo",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "postinstall": "node apps/mobile/scripts/link-android-native-deps.mjs",
+    "mobile": "pnpm --filter @ppa/mobile start",
+    "api": "pnpm --filter @ppa/api start:dev",
+    "api:build": "pnpm --filter @ppa/api build",
+    "shared:build": "pnpm --filter @ppa/shared build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

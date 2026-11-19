@@ -1,0 +1,36 @@
+pluginManagement {
+    // Android Studio fails sync with "Missing ExternalProject for :" when
+    // includeBuild points at a pnpm junction/symlink. Always use the real path.
+    def localPlugin = file("../node_modules/@react-native/gradle-plugin")
+    def rootPlugin = file("../../../node_modules/@react-native/gradle-plugin")
+    def pluginDir = localPlugin.exists() ? localPlugin : rootPlugin
+
+    if (!pluginDir.exists()) {
+        throw new GradleException(
+            "Missing @react-native/gradle-plugin. From repo root run: pnpm install"
+        )
+    }
+
+    def pluginPath = pluginDir.toPath().toRealPath().toAbsolutePath().toString()
+    includeBuild(pluginPath)
+
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+plugins { id("com.facebook.react.settings") }
+
+extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
+    ex.autolinkLibrariesFromCommand()
+}
+
+rootProject.name = 'ProductPriceAnalyzer'
+include ':app'
+
+def localPlugin = file("../node_modules/@react-native/gradle-plugin")
+def rootPlugin = file("../../../node_modules/@react-native/gradle-plugin")
+def pluginDir = localPlugin.exists() ? localPlugin : rootPlugin
+includeBuild(pluginDir.toPath().toRealPath().toAbsolutePath().toString())
