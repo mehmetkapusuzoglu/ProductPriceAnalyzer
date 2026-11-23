@@ -92,7 +92,11 @@ export function SettingsScreen(): React.JSX.Element {
       </Section>
 
       <Text style={{ color: theme.colors.textMuted, ...theme.typography.meta, marginTop: 8 }}>
-        Fiyat kazıma sunucuda çalışır. Mobil yalnızca push + ön plan yenileme yapar.
+        Android ve iOS’ta fiyat, ürün kontrol aralığına göre yerelde yenilenir;
+        hedef veya ilk fiyat altına inince bildirim gösterilir. iOS arka plan
+        uyanmaları sistemin Background Fetch zamanlamasına bağlıdır (genelde ≥15
+        dk). Sessiz saatlerde bildirim atlanır; koşul sürerse sonraki kontrolde
+        yeniden değerlendirilir.
       </Text>
     </ScrollView>
   );

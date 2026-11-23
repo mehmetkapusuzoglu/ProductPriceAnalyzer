@@ -12,8 +12,14 @@ import {
   type TrackedProduct,
 } from '@ppa/shared';
 import { mmkvGetJson, mmkvKeys, storage } from './mmkv';
+import {
+  readLocalWatchlist,
+  writeLocalWatchlist,
+  upsertLocalProduct,
+} from './localWatchlist';
 import { parseProductUrl } from './linking';
 import { fetchProductPreview } from './productPreview';
+import { clearAlertFlags } from '../features/notifications/alertState';
 
 const API_BASE = storage.getString('api.baseUrl') ?? 'http://10.0.2.2:3000/api';
 
@@ -54,7 +60,7 @@ async function mockFallback<T>(
   path: string,
   init?: RequestInit & { query?: Query },
 ): Promise<T> {
-  const local = getLocalWatchlist();
+  const local = readLocalWatchlist();
 
   if (path === '/watchlist' && (!init?.method || init.method === 'GET')) {
     let items = [...local];
@@ -120,16 +126,47 @@ async function mockFallback<T>(
       lastCheckedAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
     };
-    const next = [product, ...local];
-    setLocalWatchlist(next);
+    writeLocalWatchlist([product, ...local]);
     return product as T;
   }
 
   const deleteMatch = path.match(/^\/watchlist\/([^/]+)$/);
   if (deleteMatch && init?.method === 'DELETE') {
     const id = decodeURIComponent(deleteMatch[1]!);
-    setLocalWatchlist(local.filter((p) => p.id !== id));
+    writeLocalWatchlist(local.filter((p) => p.id !== id));
+    clearAlertFlags(id);
     return { ok: true } as T;
+  }
+
+  const targetMatch = path.match(/^\/products\/([^/]+)\/target$/);
+  if (targetMatch && init?.method === 'PATCH') {
+    const id = decodeURIComponent(targetMatch[1]!);
+    const body = JSON.parse(String(init.body)) as { targetPrice: Money | null };
+    const product = local.find((p) => p.id === id);
+    if (!product) throw new Error('Product not found');
+    const next: TrackedProduct = {
+      ...product,
+      targetPrice: body.targetPrice ?? undefined,
+    };
+    upsertLocalProduct(next);
+    clearAlertFlags(id);
+    return next as T;
+  }
+
+  const intervalMatch = path.match(/^\/products\/([^/]+)\/interval$/);
+  if (intervalMatch && init?.method === 'PATCH') {
+    const id = decodeURIComponent(intervalMatch[1]!);
+    const body = JSON.parse(String(init.body)) as {
+      checkInterval: CheckInterval;
+    };
+    const product = local.find((p) => p.id === id);
+    if (!product) throw new Error('Product not found');
+    const next: TrackedProduct = {
+      ...product,
+      checkInterval: body.checkInterval,
+    };
+    upsertLocalProduct(next);
+    return next as T;
   }
 
   const detailMatch = path.match(/^\/products\/([^/]+)$/);
@@ -146,7 +183,7 @@ async function mockFallback<T>(
     return detail as T;
   }
 
-  if (path === '/notifications/prefs') {
+  if (path === '/notifications/prefs' && (!init?.method || init.method === 'GET')) {
     return mmkvGetJson('api.prefs.fallback', {
       quietHoursEnabled: true,
       quietStart: '22:00',
@@ -158,17 +195,36 @@ async function mockFallback<T>(
     } satisfies NotificationPrefs) as T;
   }
 
+  if (path === '/notifications/prefs' && init?.method === 'PATCH') {
+    const body = JSON.parse(String(init.body)) as {
+      prefs: Partial<NotificationPrefs>;
+    };
+    const prev = mmkvGetJson<NotificationPrefs>('api.prefs.fallback', {
+      quietHoursEnabled: true,
+      quietStart: '22:00',
+      quietEnd: '08:00',
+      morningDigest: true,
+      notifyOnBelowInitial: true,
+      notifyOnTarget: true,
+      batterySaver: false,
+    });
+    const next = { ...prev, ...body.prefs };
+    storage.set('api.prefs.fallback', JSON.stringify(next));
+    return next as T;
+  }
+
+  if (path === '/auth/device' && init?.method === 'POST') {
+    const body = JSON.parse(String(init.body)) as {
+      deviceId: string;
+      platform: string;
+    };
+    return {
+      accessToken: `local_${body.deviceId}`,
+      deviceId: body.deviceId,
+    } as T;
+  }
+
   throw new Error(`No mock for ${path}`);
-}
-
-const LOCAL_KEY = 'mock.watchlist.v1';
-
-function getLocalWatchlist(): TrackedProduct[] {
-  return mmkvGetJson(LOCAL_KEY, MOCK_PRODUCTS);
-}
-
-function setLocalWatchlist(items: TrackedProduct[]): void {
-  storage.set(LOCAL_KEY, JSON.stringify(items));
 }
 
 export const apiClient = {

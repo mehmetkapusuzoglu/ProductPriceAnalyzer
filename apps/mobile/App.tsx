@@ -6,9 +6,11 @@ import { AppProviders } from './src/app/AppProviders';
 import { ErrorBoundary } from './src/app/ErrorBoundary';
 import { RootNavigator } from './src/app/RootNavigator';
 import { usePushBootstrap } from './src/features/notifications/usePushBootstrap';
+import { usePriceMonitor } from './src/features/notifications/usePriceMonitor';
 
 function PushBootstrap(): null {
   usePushBootstrap();
+  usePriceMonitor();
   return null;
 }
 

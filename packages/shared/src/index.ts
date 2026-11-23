@@ -234,6 +234,28 @@ export function effectiveInterval(
   return batterySaver ? BATTERY_SAVER_UPGRADE[interval] : interval;
 }
 
+/** Quiet hours window (supports overnight wrap, e.g. 22:00–08:00). */
+export function isQuietHours(
+  prefs: Pick<NotificationPrefs, 'quietHoursEnabled' | 'quietStart' | 'quietEnd'>,
+  now = new Date(),
+): boolean {
+  if (!prefs.quietHoursEnabled) return false;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const parseHm = (value: string): number => {
+    const [h, m] = value.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const start = parseHm(prefs.quietStart);
+  const end = parseHm(prefs.quietEnd);
+  if (start === end) return false;
+  if (start < end) return minutes >= start && minutes < end;
+  return minutes >= start || minutes < end;
+}
+
+export function checkIntervalMs(interval: CheckInterval): number {
+  return CHECK_INTERVAL_HOURS[interval] * 60 * 60 * 1000;
+}
+
 export {
   DEFAULT_NOTIFICATION_PREFS,
   MOCK_PRODUCTS,

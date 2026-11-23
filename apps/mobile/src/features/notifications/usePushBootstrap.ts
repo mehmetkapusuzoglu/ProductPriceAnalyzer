@@ -8,6 +8,7 @@ import {
   requestPushPermission,
   subscribeForegroundMessages,
 } from './messaging';
+import { requestLocalNotificationPermission } from './localAlerts';
 
 function ensureDeviceId(): string {
   const existing = storage.getString(mmkvKeys.deviceId);
@@ -26,13 +27,19 @@ export function usePushBootstrap(): void {
 
     void (async () => {
       const deviceId = ensureDeviceId();
-      // Skip FCM until real google-services.json is provided (placeholder API key).
+      // Local Notifee alerts work without Firebase.
+      try {
+        await requestLocalNotificationPermission();
+      } catch (e) {
+        console.warn('[push] local permission skipped', e);
+      }
+      // FCM only when real google-services.json is provided (FIREBASE_ENABLED).
       let pushToken: string | undefined;
       try {
         const granted = await requestPushPermission();
         pushToken = granted ? await getFcmToken() : undefined;
       } catch (e) {
-        console.warn('[push] bootstrap skipped', e);
+        console.warn('[push] fcm bootstrap skipped', e);
       }
       try {
         await apiClient.registerDevice(

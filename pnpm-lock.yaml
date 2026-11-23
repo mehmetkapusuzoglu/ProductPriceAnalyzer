@@ -113,6 +113,9 @@ importers:
       react-native:
         specifier: 0.76.5
         version: 0.76.5(@babel/core@7.29.13)(@babel/preset-env@7.29.14(@babel/core@7.29.13))(@react-native-community/cli-server-api@15.0.1)(@types/react@18.3.31)(react@18.3.1)
+      react-native-background-fetch:
+        specifier: ^4.2.8
+        version: 4.5.0
       react-native-gesture-handler:
         specifier: 2.21.2
         version: 2.21.2(react-native@0.76.5(@babel/core@7.29.13)(@babel/preset-env@7.29.14(@babel/core@7.29.13))(@react-native-community/cli-server-api@15.0.1)(@types/react@18.3.31)(react@18.3.1))(react@18.3.1)
@@ -1654,6 +1657,9 @@ packages:
 
   '@tootallnate/quickjs-emscripten@0.23.0':
     resolution: {integrity: sha512-C5Mc6rdnsaJDjO3UpGW/CQTHtCKaYlScZTly4JIu97Jxo/odCiH0ITnDXSJPTOrEKk/ycSZ0AOgTmkDtkOsvIA==}
+
+  '@transistorsoft/background-fetch-types@1.0.1':
+    resolution: {integrity: sha512-JfgwKccC5qYareYp+ZOtO9H0XSACjkX1iVLjcFagt8HHLSVnveoS37HMHvL4fUgWoCZZELiDqwb/HWaKj7nk4Q==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -4283,6 +4289,14 @@ packages:
 
   react-is@19.3.1:
     resolution: {integrity: sha512-RRieF6IyxQBkcK6pP8xOHprLTPW6QjRkbGdImtqNme+/hYVwCZkLQLdlZGOhUqXwkS9IEynaGvPJtv6XB/cz0Q==}
+
+  react-native-background-fetch@4.5.0:
+    resolution: {integrity: sha512-aVGqltqzF9LAYzc8wN7LT3dWrhI/ZdNXsWlYQy/httD1uM2sls+5lgfGtqyqXlhZtcIC7F2gEnOAkdOC6SnTrQ==}
+    peerDependencies:
+      '@expo/config-plugins': '>=10.0.0'
+    peerDependenciesMeta:
+      '@expo/config-plugins':
+        optional: true
 
   react-native-gesture-handler@2.21.2:
     resolution: {integrity: sha512-HcwB225K9aeZ8e/B8nFzEh+2T4EPWTeamO1l/y3PcQ9cyCDYO2zja/G31ITpYRIqkip7XzGs6wI/gnHOQn1LDQ==}
@@ -7300,6 +7314,8 @@ snapshots:
   '@tokenizer/token@0.3.0': {}
 
   '@tootallnate/quickjs-emscripten@0.23.0': {}
+
+  '@transistorsoft/background-fetch-types@1.0.1': {}
 
   '@types/babel__core@7.20.5':
     dependencies:
@@ -10495,6 +10511,10 @@ snapshots:
   react-is@18.3.1: {}
 
   react-is@19.3.1: {}
+
+  react-native-background-fetch@4.5.0:
+    dependencies:
+      '@transistorsoft/background-fetch-types': 1.0.1
 
   react-native-gesture-handler@2.21.2(react-native@0.76.5(@babel/core@7.29.13)(@babel/preset-env@7.29.14(@babel/core@7.29.13))(@react-native-community/cli-server-api@15.0.1)(@types/react@18.3.31)(react@18.3.1))(react@18.3.1):
     dependencies:
