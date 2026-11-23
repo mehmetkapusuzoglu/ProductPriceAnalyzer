@@ -9,9 +9,8 @@ export interface ParsedProductUrl {
 
 const SMART_QUOTES = /[\u201C\u201D\u2018\u2019\u00AB\u00BB"']/g;
 
-/** Very permissive: finds the first http(s) URL or host/path blob in pasted text. */
-const LOOSE_URL =
-  /https?:\/\/[^\s<>"']+/i;
+/** Very permissive: finds the first http(s) blob in pasted text. */
+const LOOSE_URL = /https?:\/\/[^\s<>"']+/i;
 
 const HOST_PATH =
   /(?:www\.)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[^\s<>"']*)?/i;
@@ -23,8 +22,20 @@ function stripNoise(raw: string): string {
     .replace(SMART_QUOTES, '');
 }
 
+/** If the user pasted two links with no space, keep only the first. */
+function isolateFirstHttpUrl(candidate: string): string {
+  const trimmed = candidate.trim();
+  const second = trimmed.slice(8).search(/https?:\/\//i);
+  if (/^https?:\/\//i.test(trimmed) && second >= 0) {
+    return trimmed.slice(0, 8 + second);
+  }
+  return trimmed;
+}
+
 function normalizeHttps(candidate: string): string {
-  const cleaned = candidate.replace(/[<>]+/g, '').replace(/[),.;!?]+$/g, '');
+  const cleaned = isolateFirstHttpUrl(
+    candidate.replace(/[<>]+/g, '').replace(/[),.;!?]+$/g, ''),
+  );
   if (/^https?:\/\//i.test(cleaned)) return cleaned;
   return `https://${cleaned}`;
 }

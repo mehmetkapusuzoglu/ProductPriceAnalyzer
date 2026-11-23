@@ -59,15 +59,18 @@ export abstract class BaseSourceAdapter implements SourceAdapter {
     url: string,
   ): Promise<ExtractedProductPreview | null> {
     try {
-      const host = new URL(url).origin;
+      const parsed = new URL(url);
+      const referer = /hepsiburada\.com/i.test(parsed.hostname)
+        ? 'https://www.hepsiburada.com/'
+        : `${parsed.origin}/`;
       const res = await fetch(url, {
         headers: {
           Accept:
             'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8',
+          'Accept-Language': 'tr-TR,tr;q=0.9',
           'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Referer: `${host}/`,
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+          Referer: referer,
           'Cache-Control': 'no-cache',
         },
         signal: AbortSignal.timeout(15_000),

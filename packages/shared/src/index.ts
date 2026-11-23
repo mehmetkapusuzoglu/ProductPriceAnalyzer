@@ -242,6 +242,8 @@ export {
 } from './mock-data';
 
 export {
+  canonicalizeProductUrl,
+  extractHepsiburadaPreviewFromHtml,
   extractProductPreviewFromHtml,
   parseTurkishMoney,
   titleFromProductUrl,

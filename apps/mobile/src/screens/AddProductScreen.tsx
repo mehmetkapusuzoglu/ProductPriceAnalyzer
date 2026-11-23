@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
+  canonicalizeProductUrl,
   parseTurkishMoney,
   titleFromProductUrl,
   tryMoney,
@@ -19,6 +20,7 @@ import {
   fetchProductPreview,
   mergePreview,
 } from '../services/productPreview';
+import { isWebViewAvailable } from '../services/webviewAvailability';
 import { useAddProductMutation } from '../hooks/useWatchlist';
 import { usePrefsStore } from '../store/prefsStore';
 import type { RootStackParamList } from '../app/navigation.types';
@@ -47,7 +49,9 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
     sellerName?: string;
   }>({});
   const [previewing, setPreviewing] = useState(false);
-  const [scrapeUrl, setScrapeUrl] = useState<string | null>(null);
+  const [scrapeJob, setScrapeJob] = useState<{ url: string; seq: number } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<{ title: string; message: string } | null>(
     null,
@@ -55,112 +59,223 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
   const add = useAddProductMutation();
   const defaultInterval = usePrefsStore((s) => s.defaultInterval);
   const previewSeq = useRef(0);
+  const activeUrlRef = useRef('');
   const titleEdited = useRef(false);
   const priceEdited = useRef(false);
   const fetchPreviewRef = useRef<ExtractedProductPreview | null>(null);
+  const previewSettledRef = useRef(false);
+  const hardStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const applyPreview = useCallback((preview: ExtractedProductPreview | null) => {
-    if (!preview) return;
-    if (preview.price?.amount) {
-      setDetectedPrice(preview.price.amount);
-      if (!priceEdited.current) {
-        setManualPrice(formatPriceInput(preview.price.amount));
-      }
-    }
-    if (preview.title) {
-      setDetectedTitle(preview.title);
-      if (!titleEdited.current) {
-        setManualTitle(preview.title);
-      }
-    }
-    setPreviewMeta({
-      imageUrl: preview.imageUrl,
-      sellerName: preview.sellerName,
-    });
+  const resetPreviewFields = useCallback((slugTitle?: string) => {
+    setDetectedPrice(null);
+    setDetectedTitle(slugTitle ?? null);
+    setManualPrice('');
+    setManualTitle(slugTitle ?? '');
+    setPreviewMeta({});
+    fetchPreviewRef.current = null;
   }, []);
+
+  const applyPreview = useCallback(
+    (preview: ExtractedProductPreview | null, seq: number, forUrl: string) => {
+      // Ignore late responses from a previous URL / request.
+      if (seq !== previewSeq.current) return;
+      if (forUrl !== activeUrlRef.current) return;
+      if (!preview) return;
+
+      if (preview.price?.amount) {
+        // Always replace auto price for this request (never keep a prior listing's amount).
+        setDetectedPrice(preview.price.amount);
+        if (!priceEdited.current) {
+          setManualPrice(formatPriceInput(preview.price.amount));
+        }
+      } else if (!priceEdited.current) {
+        // New page without price must not keep the previous product's price.
+        setDetectedPrice(null);
+        setManualPrice('');
+      }
+
+      if (preview.title) {
+        setDetectedTitle(preview.title);
+        if (!titleEdited.current) {
+          setManualTitle(preview.title);
+        }
+      }
+
+      setPreviewMeta({
+        imageUrl: preview.imageUrl,
+        sellerName: preview.sellerName,
+      });
+    },
+    [],
+  );
 
   const endPreviewing = useCallback((seq: number) => {
     if (seq !== previewSeq.current) return;
-    setScrapeUrl(null);
+    previewSettledRef.current = true;
+    if (hardStopRef.current) {
+      clearTimeout(hardStopRef.current);
+      hardStopRef.current = null;
+    }
+    setScrapeJob(null);
     setPreviewing(false);
   }, []);
 
   useEffect(() => {
     const parsed = parseProductUrl(url);
+    // Bump generation immediately so in-flight work for the previous URL is ignored.
+    const seq = ++previewSeq.current;
+    previewSettledRef.current = false;
+    titleEdited.current = false;
+    priceEdited.current = false;
+
+    if (hardStopRef.current) {
+      clearTimeout(hardStopRef.current);
+      hardStopRef.current = null;
+    }
+    setScrapeJob(null);
+
     if (!parsed) {
-      setDetectedPrice(null);
-      setDetectedTitle(null);
-      setPreviewMeta({});
-      setScrapeUrl(null);
+      activeUrlRef.current = '';
+      resetPreviewFields();
       setPreviewing(false);
-      if (!titleEdited.current) setManualTitle('');
-      if (!priceEdited.current) setManualPrice('');
       return;
     }
 
-    const slugTitle = titleFromProductUrl(parsed.url);
-    if (!titleEdited.current && slugTitle) {
-      setDetectedTitle(slugTitle);
-      setManualTitle(slugTitle);
-    }
-
-    const seq = ++previewSeq.current;
-    fetchPreviewRef.current = null;
-    setScrapeUrl(null);
+    const productUrl = canonicalizeProductUrl(parsed.url);
+    activeUrlRef.current = productUrl;
+    // Title from original paste first — canonicalize used to strip the slug.
+    const slugTitle =
+      titleFromProductUrl(parsed.url) ?? titleFromProductUrl(productUrl);
+    resetPreviewFields(slugTitle);
     setPreviewing(true);
-    if (!priceEdited.current) {
-      setDetectedPrice(null);
-      setManualPrice('');
-    }
 
-    // Never leave the UI stuck on "okunuyor"
-    const hardStop = setTimeout(() => {
+    const host = parsed.host;
+    const canUseWebView = isWebViewAvailable();
+    const isAmazon = host.includes('amazon.');
+    const isHepsiburada = host.includes('hepsiburada.com');
+    const isTeknosa = host.includes('teknosa.com');
+    const isZara = host.includes('zara.com');
+    const isMango = host.includes('mango.com');
+    const isHm = host.includes('hm.com');
+    const needsWebViewFallback =
+      isAmazon ||
+      isHepsiburada ||
+      isTeknosa ||
+      isZara ||
+      isMango ||
+      isHm ||
+      host.includes('trendyol.com') ||
+      host.includes('n11.com');
+
+    // H&M: native search-services (name+price) in parallel with WebView ofg/search
+    // inject on the product URL (no homepage warm-up). Merge whichever fills gaps.
+    const webViewFirst =
+      canUseWebView &&
+      (isAmazon || isHepsiburada || isTeknosa || isZara || isMango || isHm);
+    // HB needs homepage warm-up + visible WebView; hard-stop must outlive scrape.
+    const hardStopMs = isHepsiburada
+      ? 55_000
+      : isHm
+        ? 36_000
+        : isTeknosa || isZara || isMango
+          ? 40_000
+          : webViewFirst
+            ? 32_000
+            : needsWebViewFallback
+              ? 18_000
+              : 12_000;
+
+    hardStopRef.current = setTimeout(() => {
+      if (previewSettledRef.current || seq !== previewSeq.current) return;
       console.warn('[AddProduct] preview hard-stop');
+      applyPreview(
+        mergePreview(fetchPreviewRef.current, { title: slugTitle }, productUrl),
+        seq,
+        productUrl,
+      );
       endPreviewing(seq);
-    }, 14_000);
+    }, hardStopMs);
+
+    if (webViewFirst) {
+      setScrapeJob({ url: productUrl, seq });
+    }
 
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const preview = await fetchProductPreview(parsed.url);
-          if (seq !== previewSeq.current) return;
+          console.warn('[AddProduct] preview fetch start', host, productUrl.slice(0, 96));
+          const preview = await fetchProductPreview(productUrl);
+          if (seq !== previewSeq.current || activeUrlRef.current !== productUrl) {
+            return;
+          }
           fetchPreviewRef.current = preview;
-          applyPreview(preview);
+          applyPreview(preview, seq, productUrl);
+          console.warn('[AddProduct] preview fetch done', {
+            title: preview?.title?.slice(0, 48),
+            price: preview?.price?.amount,
+          });
 
-          if (!preview?.price?.amount) {
-            setScrapeUrl(parsed.url);
+          if (webViewFirst) {
+            // H&M: if native already has name+price, stop waiting on empty Akamai shell.
+            if (
+              isHm &&
+              preview?.title &&
+              preview?.price?.amount &&
+              preview.price.amount > 0
+            ) {
+              endPreviewing(seq);
+              return;
+            }
+            // Scraper owns completion; fetch only enriches title/image/price early.
+            return;
+          }
+
+          const missingPrice = !preview?.price?.amount;
+          if (missingPrice && canUseWebView && needsWebViewFallback) {
+            setScrapeJob({ url: productUrl, seq });
             return;
           }
           endPreviewing(seq);
         } catch (e) {
           console.warn('[AddProduct] preview failed', e);
-          if (seq === previewSeq.current) {
-            applyPreview({ title: slugTitle });
-            setScrapeUrl(parsed.url);
+          if (seq !== previewSeq.current || activeUrlRef.current !== productUrl) {
+            return;
+          }
+          applyPreview({ title: slugTitle }, seq, productUrl);
+          if (webViewFirst) return;
+          if (canUseWebView && needsWebViewFallback) {
+            setScrapeJob({ url: productUrl, seq });
+          } else {
+            endPreviewing(seq);
           }
         }
       })();
-    }, 300);
+    }, webViewFirst ? 0 : 300);
 
     return () => {
       clearTimeout(timer);
-      clearTimeout(hardStop);
+      if (hardStopRef.current) {
+        clearTimeout(hardStopRef.current);
+        hardStopRef.current = null;
+      }
     };
-  }, [url, applyPreview, endPreviewing]);
+  }, [url, applyPreview, endPreviewing, resetPreviewFields]);
 
   const onScraperResult = useCallback(
-    (webviewPreview: ExtractedProductPreview | null) => {
-      const seq = previewSeq.current;
-      const parsed = parseProductUrl(url);
+    (webviewPreview: ExtractedProductPreview | null, jobSeq: number, jobUrl: string) => {
+      if (jobSeq !== previewSeq.current) return;
+      if (jobUrl !== activeUrlRef.current) return;
+
+      // Prefer live page price over fetch (fetch often returns captcha shells).
       const merged = mergePreview(
         webviewPreview,
         fetchPreviewRef.current,
-        parsed?.url,
+        jobUrl,
       );
-      applyPreview(merged);
-      endPreviewing(seq);
+      applyPreview(merged, jobSeq, jobUrl);
+      endPreviewing(jobSeq);
     },
-    [url, applyPreview, endPreviewing],
+    [applyPreview, endPreviewing],
   );
 
   const resolvePriceAmount = (): number | null => {
@@ -287,8 +402,16 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
         <TextInput
           value={url}
           onChangeText={(v) => {
-            titleEdited.current = false;
-            priceEdited.current = false;
+            // İki link bitişik yapıştırıldıysa ilkini bırak (amazon…1https://hb…)
+            const cut = v.search(/https?:\/\//i);
+            if (cut >= 0) {
+              const rest = v.slice(cut + 8);
+              const second = rest.search(/https?:\/\//i);
+              if (second >= 0) {
+                setUrl(v.slice(0, cut + 8 + second).trim());
+                return;
+              }
+            }
             setUrl(v);
           }}
           autoCapitalize="none"
@@ -319,12 +442,12 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
               borderColor: theme.colors.border,
               borderWidth: 1,
               borderRadius: radii.lg,
-              paddingVertical: 28,
-              paddingHorizontal: 20,
+              paddingVertical: 20,
+              paddingHorizontal: 16,
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: theme.space.lg,
-              gap: 14,
+              gap: 12,
             }}
           >
             <ActivityIndicator size="large" color={theme.colors.drop} />
@@ -338,6 +461,18 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
             >
               Ürün bilgileri okunuyor…
             </Text>
+            {manualTitle ? (
+              <Text
+                style={{
+                  color: theme.colors.text,
+                  textAlign: 'center',
+                  ...theme.typography.body,
+                }}
+                numberOfLines={3}
+              >
+                {manualTitle}
+              </Text>
+            ) : null}
             <Text
               style={{
                 color: theme.colors.textMuted,
@@ -345,8 +480,37 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
                 ...theme.typography.meta,
               }}
             >
-              Sayfa açılıyor, ad ve fiyat çıkarılıyor
+              {scrapeJob?.url.includes('hepsiburada.com')
+                ? 'Hepsiburada sayfası açılıyor (çerez / bot duvarı geçilebilir)'
+                : scrapeJob?.url.includes('teknosa.com')
+                  ? 'Teknosa sayfası açılıyor (Cloudflare / çerez)'
+                  : scrapeJob?.url.includes('zara.com')
+                    ? 'Zara sayfası açılıyor (çerez / bot duvarı)'
+                    : scrapeJob?.url.includes('mango.com')
+                      ? 'Mango sayfası açılıyor (çerez / fiyat API)'
+                      : /hm\.com/i.test(scrapeJob?.url ?? url)
+                        ? 'H&M adı + fiyatı API’den okunuyor…'
+                        : 'Sayfa açılıyor, fiyat çıkarılıyor'}
             </Text>
+            {scrapeJob &&
+            (/hepsiburada\.com|teknosa\.com|zara\.com|mango\.com|hm\.com/i.test(
+              scrapeJob.url,
+            )) ? (
+              <View style={{ width: '100%', marginTop: 4 }}>
+                <ProductPageScraper
+                  key={`vis-${scrapeJob.seq}:${scrapeJob.url}`}
+                  url={scrapeJob.url}
+                  requestSeq={scrapeJob.seq}
+                  timeoutMs={
+                    /hepsiburada\.com|hm\.com/i.test(scrapeJob.url)
+                      ? 48_000
+                      : 36_000
+                  }
+                  visible
+                  onResult={onScraperResult}
+                />
+              </View>
+            ) : null}
           </View>
         ) : (
           <>
@@ -442,8 +606,17 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
         </Pressable>
       </SheetScaffold>
 
-      {scrapeUrl ? (
-        <ProductPageScraper url={scrapeUrl} onResult={onScraperResult} />
+      {scrapeJob &&
+      !/hepsiburada\.com|teknosa\.com|zara\.com|mango\.com|hm\.com/i.test(
+        scrapeJob.url,
+      ) ? (
+        <ProductPageScraper
+          key={`${scrapeJob.seq}:${scrapeJob.url}`}
+          url={scrapeJob.url}
+          requestSeq={scrapeJob.seq}
+          timeoutMs={/amazon\./i.test(scrapeJob.url) ? 26_000 : 12_000}
+          onResult={onScraperResult}
+        />
       ) : null}
 
       <AppDialog
