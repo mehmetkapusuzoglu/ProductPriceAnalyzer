@@ -4,7 +4,10 @@ import type {
   PricePoint,
   TrackedProduct,
 } from './index';
-import { tryMoney } from './index';
+
+function tryMoney(amount: number): { amount: number; currency: 'TRY' } {
+  return { amount: Math.round(amount * 100) / 100, currency: 'TRY' };
+}
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   quietHoursEnabled: true,

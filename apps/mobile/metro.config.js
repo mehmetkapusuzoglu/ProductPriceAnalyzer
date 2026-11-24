@@ -29,6 +29,7 @@ const config = {
       '@babel/runtime': resolvePackageDir('@babel/runtime'),
       react: resolvePackageDir('react'),
       'react-native': resolvePackageDir('react-native'),
+      zustand: resolvePackageDir('zustand'),
     },
   },
 };

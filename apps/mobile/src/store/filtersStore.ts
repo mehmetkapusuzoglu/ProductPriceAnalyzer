@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { create } from 'zustand/react';
 import type { FilterChip } from '@ppa/shared';
 import { mmkvGetJson, mmkvKeys, mmkvSetJson } from '../services/mmkv';
 
@@ -8,22 +8,36 @@ interface FiltersState {
   clear: () => void;
 }
 
-const initial = mmkvGetJson<{ active: FilterChip[] }>(mmkvKeys.filters, {
-  active: [],
-});
+function readInitial(): FilterChip[] {
+  try {
+    return mmkvGetJson<{ active: FilterChip[] }>(mmkvKeys.filters, {
+      active: [],
+    }).active;
+  } catch {
+    return [];
+  }
+}
 
 export const useFiltersStore = create<FiltersState>((set, get) => ({
-  active: initial.active,
+  active: readInitial(),
   toggle: (chip) => {
     const setChips = new Set(get().active);
     if (setChips.has(chip)) setChips.delete(chip);
     else setChips.add(chip);
     const active = [...setChips];
     set({ active });
-    mmkvSetJson(mmkvKeys.filters, { active });
+    try {
+      mmkvSetJson(mmkvKeys.filters, { active });
+    } catch (e) {
+      console.warn('[filtersStore] persist failed', e);
+    }
   },
   clear: () => {
     set({ active: [] });
-    mmkvSetJson(mmkvKeys.filters, { active: [] });
+    try {
+      mmkvSetJson(mmkvKeys.filters, { active: [] });
+    } catch (e) {
+      console.warn('[filtersStore] persist failed', e);
+    }
   },
 }));

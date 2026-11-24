@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { create } from 'zustand/react';
 import {
   DEFAULT_NOTIFICATION_PREFS,
   type CheckInterval,
@@ -13,11 +13,20 @@ interface PersistedPrefs {
   defaultInterval: CheckInterval;
 }
 
-const persisted = mmkvGetJson<PersistedPrefs>(mmkvKeys.prefs, {
+const DEFAULT_PREFS: PersistedPrefs = {
   themeMode: 'system',
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   defaultInterval: '3h',
-});
+};
+
+function readPersisted(): PersistedPrefs {
+  try {
+    return mmkvGetJson<PersistedPrefs>(mmkvKeys.prefs, DEFAULT_PREFS);
+  } catch (e) {
+    console.warn('[prefsStore] failed to read prefs', e);
+    return DEFAULT_PREFS;
+  }
+}
 
 interface PrefsState extends PersistedPrefs {
   setThemeMode: (mode: ThemeMode) => void;
@@ -26,15 +35,19 @@ interface PrefsState extends PersistedPrefs {
 }
 
 function persist(state: PrefsState): void {
-  mmkvSetJson(mmkvKeys.prefs, {
-    themeMode: state.themeMode,
-    notificationPrefs: state.notificationPrefs,
-    defaultInterval: state.defaultInterval,
-  } satisfies PersistedPrefs);
+  try {
+    mmkvSetJson(mmkvKeys.prefs, {
+      themeMode: state.themeMode,
+      notificationPrefs: state.notificationPrefs,
+      defaultInterval: state.defaultInterval,
+    } satisfies PersistedPrefs);
+  } catch (e) {
+    console.warn('[prefsStore] failed to persist prefs', e);
+  }
 }
 
 export const usePrefsStore = create<PrefsState>((set, get) => ({
-  ...persisted,
+  ...readPersisted(),
   setThemeMode: (themeMode) => {
     set({ themeMode });
     persist(get());

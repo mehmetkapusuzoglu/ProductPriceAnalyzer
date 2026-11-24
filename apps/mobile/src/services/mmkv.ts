@@ -1,6 +1,35 @@
-import { MMKV } from 'react-native-mmkv';
+type StorageLike = {
+  getString: (key: string) => string | undefined;
+  set: (key: string, value: string | number | boolean) => void;
+  delete: (key: string) => void;
+};
 
-export const storage = new MMKV({ id: 'ppa-storage' });
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getString: (key) => map.get(key),
+    set: (key, value) => {
+      map.set(key, String(value));
+    },
+    delete: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+function createStorage(): StorageLike {
+  try {
+    // Lazy require so a missing native module does not break the JS bundle.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { MMKV } = require('react-native-mmkv') as typeof import('react-native-mmkv');
+    return new MMKV({ id: 'ppa-storage' });
+  } catch (e) {
+    console.warn('[mmkv] native module unavailable, using in-memory fallback', e);
+    return createMemoryStorage();
+  }
+}
+
+export const storage: StorageLike = createStorage();
 
 export const mmkvKeys = {
   prefs: 'prefs.v1',
