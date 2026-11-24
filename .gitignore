@@ -33,3 +33,8 @@ apps/api/dist/
 .idea/
 .vscode/
 *.swp
+
+# Xcode user state
+**/xcuserdata/
+**/*.xcuserstate
+apps/mobile/ios/.xcode.env.local
