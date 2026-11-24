@@ -28,6 +28,9 @@ import { radii } from '../theme/tokens';
 import { SheetScaffold } from '../components/SheetScaffold';
 import { AppDialog } from '../components/AppDialog';
 import { ProductPageScraper } from '../components/ProductPageScraper';
+import { SuccessBurst } from '../components/SuccessBurst';
+import { hapticLight } from '../utils/haptics';
+import type { TrackedProduct } from '@ppa/shared';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddProduct'>;
 
@@ -56,6 +59,7 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
   const [dialog, setDialog] = useState<{ title: string; message: string } | null>(
     null,
   );
+  const [celebrate, setCelebrate] = useState<TrackedProduct | null>(null);
   const add = useAddProductMutation();
   const defaultInterval = usePrefsStore((s) => s.defaultInterval);
   const previewSeq = useRef(0);
@@ -355,6 +359,7 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
         return;
       }
 
+      hapticLight();
       add.mutate(
         {
           url: parsed.url,
@@ -366,7 +371,7 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
         },
         {
           onSuccess: (product) => {
-            navigation.replace('ProductDetail', { productId: product.id });
+            setCelebrate(product);
           },
           onError: (err) => {
             console.warn('[AddProduct] mutate failed', err);
@@ -631,6 +636,21 @@ export function AddProductScreen({ navigation, route }: Props): React.JSX.Elemen
             onPress: () => setDialog(null),
           },
         ]}
+      />
+
+      <SuccessBurst
+        visible={celebrate != null}
+        title="Takibe alındı"
+        message={
+          celebrate
+            ? `“${celebrate.title}” listene eklendi. Hedef koydukça seni uyarırız.`
+            : ''
+        }
+        onDone={() => {
+          const id = celebrate?.id;
+          setCelebrate(null);
+          if (id) navigation.replace('ProductDetail', { productId: id });
+        }}
       />
     </>
   );

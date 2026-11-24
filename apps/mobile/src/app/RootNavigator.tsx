@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { Platform } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -11,9 +12,19 @@ import { FiltersScreen } from '../screens/FiltersScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { DealsScreen } from '../screens/DealsScreen';
 import { DealsIcon, SettingsIcon, TrackIcon } from '../components/icons/TabIcons';
+import { KnightRiderTitle } from '../components/KnightRiderTitle';
+import { APP_DISPLAY_NAME } from '../brand';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
+
+/** Native stack transition length (iOS: simple_push / slide_from_bottom). */
+const STACK_MS = 180;
+const SHEET_MS = 200;
+
+function BrandHeaderTitle(): React.JSX.Element {
+  return <KnightRiderTitle text={APP_DISPLAY_NAME} fontSize={19} />;
+}
 
 function MainTabs(): React.JSX.Element {
   const theme = useTheme();
@@ -22,6 +33,11 @@ function MainTabs(): React.JSX.Element {
       screenOptions={{
         headerStyle: { backgroundColor: theme.colors.surface },
         headerTintColor: theme.colors.text,
+        headerTitleAlign: 'center',
+        lazy: false,
+        freezeOnBlur: true,
+        animation: 'none',
+        tabBarHideOnKeyboard: true,
         tabBarStyle: {
           backgroundColor: theme.colors.surface,
           borderTopColor: theme.colors.border,
@@ -34,7 +50,8 @@ function MainTabs(): React.JSX.Element {
         name="Track"
         component={TrackListScreen}
         options={{
-          title: 'Takip',
+          title: APP_DISPLAY_NAME,
+          headerTitle: () => <BrandHeaderTitle />,
           tabBarLabel: 'Takip',
           tabBarIcon: ({ color }) => <TrackIcon color={color} />,
         }}
@@ -63,17 +80,20 @@ function MainTabs(): React.JSX.Element {
 
 export function RootNavigator(): React.JSX.Element {
   const theme = useTheme();
-  const navTheme = {
-    ...(theme.mode === 'dark' ? DarkTheme : DefaultTheme),
-    colors: {
-      ...(theme.mode === 'dark' ? DarkTheme.colors : DefaultTheme.colors),
-      background: theme.colors.bg,
-      card: theme.colors.surface,
-      text: theme.colors.text,
-      border: theme.colors.border,
-      primary: theme.colors.target,
-    },
-  };
+  const navTheme = useMemo(
+    () => ({
+      ...(theme.mode === 'dark' ? DarkTheme : DefaultTheme),
+      colors: {
+        ...(theme.mode === 'dark' ? DarkTheme.colors : DefaultTheme.colors),
+        background: theme.colors.bg,
+        card: theme.colors.surface,
+        text: theme.colors.text,
+        border: theme.colors.border,
+        primary: theme.colors.target,
+      },
+    }),
+    [theme.mode, theme.colors],
+  );
 
   return (
     <NavigationContainer theme={navTheme}>
@@ -82,12 +102,16 @@ export function RootNavigator(): React.JSX.Element {
           headerStyle: { backgroundColor: theme.colors.surface },
           headerTintColor: theme.colors.text,
           contentStyle: { backgroundColor: theme.colors.bg },
+          freezeOnBlur: true,
+          animation: Platform.OS === 'ios' ? 'simple_push' : 'fade_from_bottom',
+          animationDuration: STACK_MS,
+          fullScreenGestureEnabled: true,
         }}
       >
         <Stack.Screen
           name="Tabs"
           component={MainTabs}
-          options={{ headerShown: false }}
+          options={{ headerShown: false, animation: 'none' }}
         />
         <Stack.Screen
           name="ProductDetail"
@@ -101,6 +125,7 @@ export function RootNavigator(): React.JSX.Element {
             headerShown: false,
             presentation: 'transparentModal',
             animation: 'slide_from_bottom',
+            animationDuration: SHEET_MS,
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
@@ -111,6 +136,7 @@ export function RootNavigator(): React.JSX.Element {
             headerShown: false,
             presentation: 'transparentModal',
             animation: 'slide_from_bottom',
+            animationDuration: SHEET_MS,
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />

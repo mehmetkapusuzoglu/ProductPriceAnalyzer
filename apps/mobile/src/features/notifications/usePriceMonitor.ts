@@ -34,12 +34,15 @@ export function usePriceMonitor(): void {
       }
     };
 
-    void (async () => {
-      await requestLocalNotificationPermission();
-      if (cancelled) return;
-      await configureBackgroundFetch();
-      if (!cancelled) await cycle(false);
-    })();
+    // Defer first network-heavy cycle so watchlist UI can paint quickly.
+    const boot = setTimeout(() => {
+      void (async () => {
+        await requestLocalNotificationPermission();
+        if (cancelled) return;
+        await configureBackgroundFetch();
+        if (!cancelled) await cycle(false);
+      })();
+    }, 4_000);
 
     const interval = setInterval(() => {
       void cycle(false);
@@ -52,6 +55,7 @@ export function usePriceMonitor(): void {
 
     return () => {
       cancelled = true;
+      clearTimeout(boot);
       clearInterval(interval);
       sub.remove();
     };

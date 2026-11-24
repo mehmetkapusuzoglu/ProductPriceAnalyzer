@@ -21,14 +21,37 @@ import { parseProductUrl } from './linking';
 import { fetchProductPreview } from './productPreview';
 import { clearAlertFlags } from '../features/notifications/alertState';
 
-const API_BASE = storage.getString('api.baseUrl') ?? 'http://10.0.2.2:3000/api';
+/**
+ * Only hit the network when an explicit base URL is saved (Settings / MMKV).
+ * Default is local MMKV watchlist — physical iOS/Android never hang on 10.0.2.2.
+ */
+const API_BASE = storage.getString('api.baseUrl'); // e.g. http://192.168.1.10:3000/api
+const LOCAL_MODE_KEY = 'api.preferLocal';
+/** Fail fast when a custom API host is unreachable. */
+const API_TIMEOUT_MS = 1_500;
 
 type Query = Record<string, string | boolean | undefined>;
+
+function preferLocal(): boolean {
+  if (!API_BASE) return true;
+  return storage.getString(LOCAL_MODE_KEY) === '1';
+}
+
+function markLocalPreferred(): void {
+  if (storage.getString(LOCAL_MODE_KEY) !== '1') {
+    storage.set(LOCAL_MODE_KEY, '1');
+    console.warn('[apiClient] switching to local store (API unreachable)');
+  }
+}
 
 async function request<T>(
   path: string,
   init?: RequestInit & { query?: Query },
 ): Promise<T> {
+  if (preferLocal() || !API_BASE) {
+    return mockFallback<T>(path, init);
+  }
+
   const url = new URL(`${API_BASE}${path}`);
   if (init?.query) {
     for (const [k, v] of Object.entries(init.query)) {
@@ -44,18 +67,27 @@ async function request<T>(
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
-    const res = await fetch(url.toString(), { ...init, headers });
+    const res = await fetch(url.toString(), {
+      ...init,
+      headers,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
     if (!res.ok) {
       throw new Error(`API ${res.status}`);
     }
     return (await res.json()) as T;
   } catch {
+    clearTimeout(timer);
+    markLocalPreferred();
     return mockFallback<T>(path, init);
   }
 }
 
-/** Offline-friendly path — still tries live HTML price extraction. */
+/** Offline-friendly path — still tries live HTML price extraction when needed. */
 async function mockFallback<T>(
   path: string,
   init?: RequestInit & { query?: Query },
@@ -94,8 +126,8 @@ async function mockFallback<T>(
     let imageUrl = body.imageUrl;
     let sellerName = body.sellerName;
 
-    // Always try live preview for missing title / price / image.
-    if (priceAmount == null || priceAmount <= 0 || !title || !imageUrl) {
+    // Only scrape again when name or price is still missing (image alone must not block).
+    if (priceAmount == null || priceAmount <= 0 || !title) {
       const preview = await fetchProductPreview(productUrl);
       priceAmount = priceAmount && priceAmount > 0 ? priceAmount : preview?.price?.amount;
       title = title ?? preview?.title;
@@ -171,9 +203,9 @@ async function mockFallback<T>(
 
   const detailMatch = path.match(/^\/products\/([^/]+)$/);
   if (detailMatch) {
+    const id = decodeURIComponent(detailMatch[1]!);
     const product =
-      local.find((p) => p.id === detailMatch[1]) ??
-      MOCK_PRODUCTS.find((p) => p.id === detailMatch[1]);
+      local.find((p) => p.id === id) ?? MOCK_PRODUCTS.find((p) => p.id === id);
     if (!product) throw new Error('Product not found');
     const detail: ProductDetailResponse = {
       product,
@@ -238,7 +270,7 @@ export const apiClient = {
     return request('/watchlist/deals');
   },
   getProductDetail(id: string): Promise<ProductDetailResponse> {
-    return request(`/products/${id}`);
+    return request(`/products/${encodeURIComponent(id)}`);
   },
   addByUrl(body: AddProductByUrlRequest): Promise<TrackedProduct> {
     return request('/watchlist', { method: 'POST', body: JSON.stringify(body) });
@@ -249,13 +281,13 @@ export const apiClient = {
     });
   },
   updateTarget(id: string, targetPrice: Money | null): Promise<TrackedProduct> {
-    return request(`/products/${id}/target`, {
+    return request(`/products/${encodeURIComponent(id)}/target`, {
       method: 'PATCH',
       body: JSON.stringify({ targetPrice }),
     });
   },
   updateInterval(id: string, checkInterval: CheckInterval): Promise<TrackedProduct> {
-    return request(`/products/${id}/interval`, {
+    return request(`/products/${encodeURIComponent(id)}/interval`, {
       method: 'PATCH',
       body: JSON.stringify({ checkInterval }),
     });

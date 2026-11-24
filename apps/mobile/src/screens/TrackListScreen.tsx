@@ -15,12 +15,15 @@ import { useTheme } from '../theme/ThemeProvider';
 import { PriceCard } from '../components/PriceCard';
 import { ClipboardCatcherCard } from '../components/ClipboardCatcherCard';
 import { AppDialog } from '../components/AppDialog';
+import { EmptyState } from '../components/EmptyState';
+import { AddIcon, FilterIcon } from '../components/icons/TabIcons';
 import {
   useRemoveProductMutation,
   useWatchlistQuery,
 } from '../hooks/useWatchlist';
 import { useFiltersStore } from '../store/filtersStore';
 import type { MainTabParamList, RootStackParamList } from '../app/navigation.types';
+import { hapticLight, hapticWarning } from '../utils/haptics';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Track'>,
@@ -37,14 +40,76 @@ export function TrackListScreen({ navigation }: Props): React.JSX.Element {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <View style={{ flexDirection: 'row', gap: 12, marginRight: 4 }}>
-          <Pressable onPress={() => navigation.navigate('Filters')}>
-            <Text style={{ color: theme.colors.target, fontWeight: '600' }}>
-              Filtre{active.length ? ` (${active.length})` : ''}
-            </Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            marginRight: 2,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              active.length ? `Filtreler, ${active.length} aktif` : 'Filtreler'
+            }
+            hitSlop={10}
+            onPress={() => {
+              hapticLight();
+              navigation.navigate('Filters');
+            }}
+            style={{
+              width: 40,
+              height: 40,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <FilterIcon color={theme.colors.target} size={22} />
+            {active.length > 0 ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 6,
+                  right: 6,
+                  minWidth: 14,
+                  height: 14,
+                  borderRadius: 7,
+                  backgroundColor: theme.colors.drop,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 3,
+                }}
+              >
+                <Text
+                  style={{
+                    color: '#fff',
+                    fontSize: 9,
+                    fontWeight: '700',
+                    lineHeight: 11,
+                  }}
+                >
+                  {active.length}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
-          <Pressable onPress={() => navigation.navigate('AddProduct')}>
-            <Text style={{ color: theme.colors.drop, fontWeight: '600' }}>+ Ekle</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ürün ekle"
+            hitSlop={10}
+            onPress={() => {
+              hapticLight();
+              navigation.navigate('AddProduct');
+            }}
+            style={{
+              width: 40,
+              height: 40,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AddIcon color={theme.colors.drop} size={24} />
           </Pressable>
         </View>
       ),
@@ -57,6 +122,10 @@ export function TrackListScreen({ navigation }: Props): React.JSX.Element {
         contentContainerStyle={{ padding: theme.space.lg }}
         data={data ?? []}
         keyExtractor={(item) => item.id}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
@@ -73,15 +142,24 @@ export function TrackListScreen({ navigation }: Props): React.JSX.Element {
           isLoading ? (
             <ActivityIndicator color={theme.colors.drop} />
           ) : (
-            <Text style={{ color: theme.colors.textMuted, textAlign: 'center' }}>
-              {error ? 'Liste yüklenemedi — mock’a düşüldü olabilir.' : 'Henüz ürün yok.'}
-            </Text>
+            <EmptyState
+              title={error ? 'Liste yüklenemedi' : 'Takip listen boş'}
+              body={
+                error
+                  ? 'Bir sorun oluştu. Aşağıdan yenilemeyi dene veya yeni bir ürün ekle.'
+                  : 'Beğendiğin ürünün linkini yapıştır; fiyat düşünce haberin olsun. İlk hedefini koyduğunda burası senin vitrinin olacak.'
+              }
+              actionLabel="Ürün ekle"
+              onAction={() => {
+                hapticLight();
+                navigation.navigate('AddProduct');
+              }}
+            />
           )
         }
-        renderItem={({ item, index }) => (
+        renderItem={({ item }) => (
           <PriceCard
             product={item}
-            index={index}
             onPress={() =>
               navigation.navigate('ProductDetail', { productId: item.id })
             }
@@ -111,6 +189,7 @@ export function TrackListScreen({ navigation }: Props): React.JSX.Element {
             onPress: () => {
               const id = pendingRemove?.id;
               setPendingRemove(null);
+              hapticWarning();
               if (id) remove.mutate(id);
             },
           },
