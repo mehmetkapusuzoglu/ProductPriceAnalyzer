@@ -34,6 +34,10 @@ export const storage: StorageLike = createStorage();
 export const mmkvKeys = {
   prefs: 'prefs.v1',
   filters: 'filters.v1',
+  /** Tracked products — device-local source of truth. */
+  watchlist: 'watchlist.v1',
+  /** Prefix for per-product price history keys: `${prefix}${productId}`. */
+  watchlistHistoryPrefix: 'watchlist.history.',
   lastClipboardHash: 'clipboard.lastHash',
   authToken: 'auth.accessToken',
   deviceId: 'auth.deviceId',

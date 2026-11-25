@@ -12,6 +12,7 @@ import {
 } from '@ppa/shared';
 import { fetchProductPreview } from '../../services/productPreview';
 import {
+  appendLocalPricePoint,
   readLocalWatchlist,
   writeLocalWatchlist,
 } from '../../services/localWatchlist';
@@ -166,6 +167,7 @@ export async function runPriceMonitorCycle(
     }
     if (refreshed.currentPrice.amount !== product.currentPrice.amount) {
       updated += 1;
+      appendLocalPricePoint(refreshed);
     }
     notified += await maybeNotify(refreshed, prefs);
     next.push(refreshed);

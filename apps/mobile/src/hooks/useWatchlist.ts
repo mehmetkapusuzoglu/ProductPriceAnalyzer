@@ -8,6 +8,11 @@ import {
   type TrackedProduct,
 } from '@ppa/shared';
 import { apiClient } from '../services/apiClient';
+import {
+  getLocalProduct,
+  readLocalHistory,
+  readLocalWatchlist,
+} from '../services/localWatchlist';
 import { useFiltersStore } from '../store/filtersStore';
 
 export const queryKeys = {
@@ -16,6 +21,14 @@ export const queryKeys = {
   deals: ['deals'] as const,
   product: (id: string) => ['product', id] as const,
 };
+
+function syncListsFromLocal(qc: ReturnType<typeof useQueryClient>): void {
+  const all = readLocalWatchlist();
+  qc.setQueryData(queryKeys.deals, all.filter(
+    (p) => p.currentPrice.amount < p.initialPrice.amount,
+  ));
+  void qc.invalidateQueries({ queryKey: ['watchlist'] });
+}
 
 export function useWatchlistQuery() {
   const active = useFiltersStore((s) => s.active);
@@ -26,6 +39,23 @@ export function useWatchlistQuery() {
   return useQuery({
     queryKey: queryKeys.watchlist(filters),
     queryFn: () => apiClient.getWatchlist(filters),
+    // Instant paint from MMKV; still refetches (sync) for filter correctness.
+    initialData: () => {
+      let items = readLocalWatchlist();
+      if (filters.belowInitial) {
+        items = items.filter(
+          (p) => p.currentPrice.amount < p.initialPrice.amount,
+        );
+      }
+      if (filters.targetHit) {
+        items = items.filter(
+          (p) =>
+            p.targetPrice != null &&
+            p.currentPrice.amount <= p.targetPrice.amount,
+        );
+      }
+      return items;
+    },
   });
 }
 
@@ -33,20 +63,11 @@ export function useDealsQuery() {
   return useQuery({
     queryKey: queryKeys.deals,
     queryFn: () => apiClient.getDeals(),
+    initialData: () =>
+      readLocalWatchlist().filter(
+        (p) => p.currentPrice.amount < p.initialPrice.amount,
+      ),
   });
-}
-
-function findCachedProduct(
-  qc: ReturnType<typeof useQueryClient>,
-  id: string,
-): TrackedProduct | undefined {
-  const lists = qc.getQueriesData<TrackedProduct[]>({ queryKey: ['watchlist'] });
-  for (const [, list] of lists) {
-    const hit = list?.find((p) => p.id === id);
-    if (hit) return hit;
-  }
-  const deals = qc.getQueryData<TrackedProduct[]>(queryKeys.deals);
-  return deals?.find((p) => p.id === id);
 }
 
 export function useProductDetailQuery(id: string) {
@@ -57,14 +78,16 @@ export function useProductDetailQuery(id: string) {
     enabled: Boolean(id),
     staleTime: 30_000,
     placeholderData: (): ProductDetailResponse | undefined => {
-      const cached = qc.getQueryData<ProductDetailResponse>(queryKeys.product(id));
+      const cached = qc.getQueryData<ProductDetailResponse>(
+        queryKeys.product(id),
+      );
       if (cached) return cached;
-      const product = findCachedProduct(qc, id);
+      const product = getLocalProduct(id);
       if (!product) return undefined;
       return {
         product,
         insight: mockDealInsight(product),
-        history: [],
+        history: readLocalHistory(id),
       };
     },
   });
@@ -75,8 +98,7 @@ export function useAddProductMutation() {
   return useMutation({
     mutationFn: (body: AddProductByUrlRequest) => apiClient.addByUrl(body),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['watchlist'] });
-      void qc.invalidateQueries({ queryKey: queryKeys.deals });
+      syncListsFromLocal(qc);
     },
   });
 }
@@ -107,10 +129,16 @@ export function useUpdateTargetMutation(productId: string) {
     },
     onSuccess: (product) => {
       qc.setQueryData(queryKeys.product(productId), (old: unknown) => {
-        if (!old || typeof old !== 'object') return { product, insight: null, history: [] };
+        if (!old || typeof old !== 'object') {
+          return {
+            product,
+            insight: mockDealInsight(product),
+            history: readLocalHistory(productId),
+          };
+        }
         return { ...(old as object), product };
       });
-      void qc.invalidateQueries({ queryKey: ['watchlist'] });
+      syncListsFromLocal(qc);
     },
   });
 }
@@ -141,10 +169,16 @@ export function useUpdateIntervalMutation(productId: string) {
     },
     onSuccess: (product) => {
       qc.setQueryData(queryKeys.product(productId), (old: unknown) => {
-        if (!old || typeof old !== 'object') return { product, insight: null, history: [] };
+        if (!old || typeof old !== 'object') {
+          return {
+            product,
+            insight: mockDealInsight(product),
+            history: readLocalHistory(productId),
+          };
+        }
         return { ...(old as object), product };
       });
-      void qc.invalidateQueries({ queryKey: ['watchlist'] });
+      syncListsFromLocal(qc);
     },
   });
 }
@@ -153,10 +187,22 @@ export function useRemoveProductMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (productId: string) => apiClient.removeFromWatchlist(productId),
-    onSuccess: (_data, productId) => {
-      void qc.invalidateQueries({ queryKey: ['watchlist'] });
-      void qc.invalidateQueries({ queryKey: queryKeys.deals });
-      void qc.removeQueries({ queryKey: queryKeys.product(productId) });
+    onMutate: async (productId) => {
+      await qc.cancelQueries({ queryKey: ['watchlist'] });
+      await qc.cancelQueries({ queryKey: queryKeys.deals });
+      qc.setQueriesData<TrackedProduct[]>({ queryKey: ['watchlist'] }, (old) =>
+        old?.filter((p) => p.id !== productId),
+      );
+      qc.setQueryData<TrackedProduct[]>(queryKeys.deals, (old) =>
+        old?.filter((p) => p.id !== productId),
+      );
+      qc.removeQueries({ queryKey: queryKeys.product(productId) });
+    },
+    onSuccess: () => {
+      syncListsFromLocal(qc);
+    },
+    onError: () => {
+      syncListsFromLocal(qc);
     },
   });
 }
